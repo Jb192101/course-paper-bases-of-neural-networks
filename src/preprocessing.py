@@ -130,7 +130,6 @@ def log_transform_skewed(df: pd.DataFrame, cols: list[str] | None = None) -> pd.
 
 
 def preprocess_dataframe(df: pd.DataFrame, target: str = TARGET) -> pd.DataFrame:
-    
     df = remove_known_outliers(df)
     df = drop_useless_columns(df)
     df = fill_semantic_na(df)
@@ -141,7 +140,6 @@ def preprocess_dataframe(df: pd.DataFrame, target: str = TARGET) -> pd.DataFrame
 
 
 def split_columns(df: pd.DataFrame, target: str = TARGET) -> tuple[list[str], list[str]]:
-    """Возвращает (числовые, категориальные) имена признаков."""
     features = df.drop(columns=[target], errors="ignore")
     num_cols = features.select_dtypes(include=np.number).columns.tolist()
     cat_cols = features.select_dtypes(include="object").columns.tolist()
@@ -149,12 +147,6 @@ def split_columns(df: pd.DataFrame, target: str = TARGET) -> tuple[list[str], li
 
 
 def build_preprocessor(num_cols: list[str], cat_cols: list[str]) -> ColumnTransformer:
-    """
-    ColumnTransformer:
-    - числовые: медиана + StandardScaler;
-    - категориальные: мода + OneHotEncoder.
-    Все шаги обучаются только на train-фолде внутри Pipeline.
-    """
     num_pipe = Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
         ("scaler", StandardScaler()),
