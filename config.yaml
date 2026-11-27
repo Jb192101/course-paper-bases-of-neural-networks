@@ -1,0 +1,106 @@
+data:
+  train_path: "data/raw/train.csv"
+  target: "SalePrice"
+  id_column: "Id"
+  log_target: true # обучение на log1p
+
+cv:
+  n_splits: 5
+  shuffle: true
+  random_state: 42
+
+preprocessing:
+  use_pipeline: true
+
+models:
+  # Каждая запись: имя (для отчёта) + тип модели из src.models.MODEL_REGISTRY
+  # + параметры, которые надо передать в конструктор.
+  - name: "linear_baseline"
+    type: "linear"
+    params: {}
+
+  - name: "ridge_alpha10"
+    type: "ridge"
+    params:
+      alpha: 10.0
+
+  - name: "lasso_alpha001"
+    type: "lasso"
+    params:
+      alpha: 0.01
+
+  - name: "knn_15"
+    type: "knn"
+    params:
+      n_neighbors: 15
+      weights: "distance"
+
+  - name: "decision_tree"
+    type: "decision_tree"
+    params:
+      max_depth: 12
+      min_samples_leaf: 3
+
+  - name: "random_forest"
+    type: "random_forest"
+    params:
+      n_estimators: 300
+      max_depth: 20
+      min_samples_leaf: 2
+      max_features: 0.5
+
+  - name: "catboost"
+    type: "catboost"
+    params:
+      iterations: 1000
+      learning_rate: 0.05
+      depth: 6
+
+  - name: "lightgbm"
+    type: "lightgbm"
+    params:
+      n_estimators: 1000
+      learning_rate: 0.05
+      num_leaves: 31
+
+  - name: "xgboost"
+    type: "xgboost"
+    params:
+      n_estimators: 1000
+      learning_rate: 0.05
+      max_depth: 6
+      subsample: 0.9
+
+  - name: "mlp_simple"
+    type: "mlp"
+    params:
+      hidden_dims: [128, 64]
+      activation: "relu"
+      dropout: 0.0
+      batchnorm: false
+      lr: 0.001
+      batch_size: 64
+      n_epochs: 100
+      optimizer: "adam"
+      scheduler: "none"
+      patience: 15
+
+  - name: "mlp_deep_bn_dropout"
+    type: "mlp"
+    params:
+      hidden_dims: [256, 128, 64, 32]
+      activation: "gelu"
+      dropout: 0.2
+      batchnorm: true
+      lr: 0.001
+      batch_size: 64
+      n_epochs: 150
+      optimizer: "adamw"
+      scheduler: "cosine"
+      weight_decay: 0.0001
+      patience: 20
+
+output:
+  results_dir: "results"
+  results_csv: "cv_results.csv"
+  best_submission: "submission_best.csv"
