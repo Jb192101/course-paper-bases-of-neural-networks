@@ -20,6 +20,10 @@ from src.preprocessing import (
     split_columns,
     build_preprocessor,
 )
+from src.ensembles import (
+    build_ensemble_presets,
+    predict_test_ensemble,
+)
 
 
 def load_config(path: str | Path) -> dict:
@@ -129,6 +133,9 @@ def main(config_path: str, skip_mlp: bool = False) -> None:
     best_rmse_log = float("inf")
     best_test_preds = None
 
+    oof_preds_all: dict[str, np.ndarray] = {}
+    test_preds_all: dict[str, np.ndarray] = {}
+
     for spec in cfg["models"]:
         name = spec["name"]
         mtype = spec["type"]
@@ -170,43 +177,70 @@ def main(config_path: str, skip_mlp: bool = False) -> None:
             print(f"RMSE log = {cv_res['rmse_log_mean']:.4f} ± {cv_res['rmse_log_std']:.4f} | "
                   f"RMSE USD = {cv_res['rmse_usd_mean']:,.0f} ± {cv_res['rmse_usd_std']:,.0f}")
 
+            oof_preds_all[name] = cv_res["oof_preds"]
             np.save(results_dir / f"oof_{name}.npy", cv_res["oof_preds"])
 
-            if has_test and cv_res["rmse_log_mean"] < best_rmse_log:
-                print(f"[BEST] обновляем лучшую модель: {name}")
-                best_rmse_log = cv_res["rmse_log_mean"]
-                best_model_name = name
-                pred_test_log = fit_full_and_predict_test(
-                    pipe, X_train, y_log, X_test
-                )
-                best_test_preds = np.expm1(pred_test_log)
+            if has_test:
+                pred_test_log = fit_full_and_predict_test(pipe, X_train, y_log, X_test)
+                test_preds_all[name] = pred_test_log
+                np.save(results_dir / f"test_{name}.npy", pred_test_log)
+
+                if cv_res["rmse_log_mean"] < best_rmse_log:
+                    print(f"[BEST single] обновляем лучшую модель: {name}")
+                    best_rmse_log = cv_res["rmse_log_mean"]
+                    best_model_name = name
+                    best_test_preds = np.expm1(pred_test_log)
 
         except Exception as e:
             print(f"[FAIL] {name}: {e}")
             traceback.print_exc()
             continue
 
-    print("\n" + "=" * 80)
-    print("Результаты")
-    print("=" * 80)
+    if len(oof_preds_all) >= 2:
+        print("\n" + "=" * 80)
+        print("Ансамбли")
+        print("=" * 80)
 
-    if rows:
-        results_df = pd.DataFrame(rows).sort_values("rmse_log_mean")
-        results_path = results_dir / cfg["output"]["results_csv"]
-        results_df.to_csv(results_path, index=False)
-        print(f"Сохранено: {results_path}")
-        print(results_df[["name", "rmse_log_mean", "rmse_usd_mean"]].to_string(index=False))
+        ensemble_results = build_ensemble_presets(oof_preds_all, y_log.values, top_k=5)
+
+        if ensemble_results:
+            ens_df = pd.DataFrame([{
+                "name": r.name,
+                "strategy": r.strategy,
+                "rmse_log": r.rmse_log,
+                "rmse_usd": r.rmse_usd,
+                "models": ",".join(r.models),
+                "weights": r.weights,
+            } for r in ensemble_results])
+            ens_path = results_dir / "ensembles_cv_results.csv"
+            ens_df.to_csv(ens_path, index=False)
+            print(f"Сохранено: {ens_path}")
+            print(ens_df[["name", "strategy", "rmse_log", "rmse_usd"]].to_string(index=False))
+
+            best_ens = ensemble_results[0]
+            print(f"\nЛучший ансамбль: {best_ens.name} ({best_ens.strategy}) "
+                  f"RMSE log = {best_ens.rmse_log:.4f}")
+            if best_ens.rmse_log < best_rmse_log:
+                print(f"[BEST overall] ансамбль лучше лучшей одиночной модели "
+                      f"({best_ens.rmse_log:.4f} < {best_rmse_log:.4f})")
+
+                if has_test:
+                    test_preds_ens = predict_test_ensemble(
+                        strategy=best_ens.strategy,
+                        models=best_ens.models,
+                        test_preds=test_preds_all,
+                        oof_preds=oof_preds_all,
+                        y_log=y_log.values,
+                    )
+                    submission = pd.DataFrame({
+                        cfg["data"]["id_column"] if cfg["data"]["id_column"] else "Id": test_ids,
+                        target: np.expm1(test_preds_ens),
+                    })
+                    sub_path = results_dir / "submission_ensemble.csv"
+                    submission.to_csv(sub_path, index=False)
+                    print(f"Сабмит ансамбля: {sub_path}")
     else:
-        print("Нет успешно обученных моделей.")
-
-    if has_test and best_test_preds is not None:
-        submission = pd.DataFrame({
-            cfg["data"]["id_column"] if cfg["data"]["id_column"] else "Id": test_ids,
-            target: best_test_preds,
-        })
-        sub_path = results_dir / cfg["output"]["best_submission"]
-        submission.to_csv(sub_path, index=False)
-        print(f"\nСабмит лучшей модели ({best_model_name}): {sub_path}")
+        print("\n[ensembles] меньше двух успешно обученных моделей — ансамбли пропущены.")
 
 
 if __name__ == "__main__":

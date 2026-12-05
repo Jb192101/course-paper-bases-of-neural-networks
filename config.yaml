@@ -49,13 +49,6 @@ models:
       min_samples_leaf: 2
       max_features: 0.5
 
-  - name: "catboost"
-    type: "catboost"
-    params:
-      iterations: 1000
-      learning_rate: 0.05
-      depth: 6
-
   - name: "lightgbm"
     type: "lightgbm"
     params:
