@@ -2,7 +2,7 @@
 
 Решение задачи регрессии на датасете [Kaggle House Prices](https://www.kaggle.com/c/house-prices-advanced-regression-techniques):
 предсказание цены продажи дома (`SalePrice`) по 79 признакам. Проект покрывает полный ML-цикл:
-EDA -> preprocessing -> сравнение моделей (linear, KNN, trees, boosting, MLP) -> ансамбли ->
+EDA -> preprocessing → сравнение моделей (linear, KNN, trees, boosting, MLP) -> ансамбли ->
 воспроизводимый пайплайн одной командой.
 
 ## Результаты
@@ -10,56 +10,101 @@ EDA -> preprocessing -> сравнение моделей (linear, KNN, trees, b
 Метрика - **RMSE**. Основная - в log-пространстве (`log1p(SalePrice)`), дополнительно - в долларах
 (после `expm1`). Кросс-валидация - `KFold(5, shuffle=True, random_state=42)`.
 
-| Место | Модель | RMSE log | RMSE USD | Время/фолд |
-|:---:|---|---:|---:|---:|
-| 1 | xgboost | 0.110 | ~$20,000 | ~2 с |
-| 2 | lightgbm | 0.111 | ~$20,500 | ~1 с |
-| 3 | catboost | 0.112 | ~$21,000 | ~4 с |
-| 4 | ridge (alpha=10) | 0.113 | ~$21,600 | <1 с |
-| 5 | mlp (deep + BN + dropout + cosine) | 0.115 | ~$22,000 | ~8 с |
-| 6 | lasso (alpha=0.01) | 0.118 | ~$22,500 | <1 с |
-| 7 | linear (baseline) | 0.126 | ~$23,000 | <1 с |
-| 8 | random_forest | 0.130 | ~$25,000 | ~2 с |
-| 9 | decision_tree | 0.165 | ~$33,000 | <1 с |
-| 10 | knn (n=15, distance) | 0.170 | ~$35,000 | <1 с |
-
-> Значения приблизительные - зависят от FE и гиперпараметров. Точные - в `results/models_cv_results.csv`.
+| Место | Модель | RMSE log | RMSE USD |
+|:---:|---|---:|---:|
+| 1 | **stacking_top5** (Ансамбль) | **0.1109** | **~$21,054** |
+| 2 | ridge_alpha10 | 0.1130 | ~$21,599 |
+| 3 | mean_top5 (Ансамбль) | 0.1116 | ~$21,648 |
+| 4 | xgboost | 0.1196 | ~$23,040 |
+| 5 | lightgbm | 0.1253 | ~$23,938 |
+| 6 | random_forest | 0.1299 | ~$25,060 |
+| 7 | mlp_simple | 0.1698 | ~$30,127 |
 
 **Ключевые выводы:**
-- **Бустинги** выигрывают на табличных данных, как и ожидается при ~1.5k примеров и 80 признаках.
-- **Ridge/Lasso** почти догоняют бустинги за счёт качественного FE и обработки пропусков - это сильный линейный бейзлайн.
-- **MLP** проигрывает бустингам; BatchNorm + cosine scheduler дают небольшой прирост, Dropout почти не влияет.
-- Препроцессинг + FE + `log1p` таргета дают **снижение RMSE в долларах на ~62–64%** относительно «сырого» бейзлайна (`$60k -> $22k`).
-- Ансамбль (stacking через Ridge на OOF) даёт дополнительный прирост ~2–3% относительно лучшей одиночной модели.
+- **Ансамблирование (Stacking)** дало лучший результат, объединив сильные стороны Ridge и бустингов.
+- **Ridge-регрессия** показала себя лучше бустингов (XGBoost, LightGBM) благодаря качественному Feature Engineering и обработке мультиколлинеарности.
+- **Нейросеть (MLP)** на 1460 объектах склонна к переобучению. Усложнение архитектуры (BatchNorm, Dropout) не помогло, что подтверждает гипотезу о преимуществе деревьев и линейных моделей на малых табличных данных.
+- Препроцессинг (обработка семантических пропусков, FE, `log1p`) снизил RMSE в долларах **с ~$60k (сырой бейзлайн) до ~$21k** (лучшая модель).
+
+## Графики
+
+**Сравнение метрик до и после препроцессинга:**
+![Preprocessing](images/preprocessing_compare.png)
+
+**Сравнение всех архитектур по CV:**
+![Models](images/rmse_models.png)
+
+**Эксперименты с нейросетью (влияние BatchNorm / Dropout):**
+![MLP](images/mlp_experiments.png)
 
 ## Структура репозитория
-```
-├── config.yaml # декларативное описание эксперимента
-├── main.py # воспроизводимый пайплайн (python main.py)
+
+```text
+.
+├── config.yaml
+├── main.py
 ├── requirements.txt
 ├── README.md
 ├── notebooks/
-│ ├── eda.ipynb # EDA с выводами и визуализациями
-│ ├── preprocessing.ipynb # сравнение метрик до/после preprocessing
-│ └── models.ipynb # прогон всех моделей по CV + графики
+│   ├── eda.ipynb
+│   ├── preprocessing.ipynb
+│   └── models.ipynb
 ├── src/
-│ ├── init.py
-│ ├── preprocessing.py # чистые функции препроцессинга + фабрика ColumnTransformer
-│ ├── models.py # фабрики моделей + сетки гиперпараметров
-│ ├── mlp.py # PyTorch MLP со sklearn-интерфейсом
-│ └── cv.py # общий CV-хелпер (run_cv)
+│   ├── __init__.py
+│   ├── preprocessing.py
+│   ├── models.py
+│   ├── mlp.py
+│   ├── ensembles.py
+│   └── cv.py
 ├── data/
-│ └── raw/
-│ ├── train.csv
-│ └── test.csv
-└── results/ # cv_results.csv, oof_*.npy, submission_best.csv
+│   └── raw/
+└── results/
 ```
 
-## Установка
+## Установка и запуск
 
-```bash
-git clone <repo-url>
-cd <repo>
+```
 python -m venv .venv
-source .venv/bin/activate # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
+
+# Прогон без MLP
+python main.py --skip-mlp
+
+# Полный прогон
+python main.py
+```
+
+Все гиперпараметры и список моделей вынесены в config.yaml. Чтобы попробовать новую конфигурацию, не нужно менять код - достаточно отредактировать конфиг и запустить python main.py снова.
+
+## Ключевые решения
+
+### EDA
+
+- SalePrice имеет правостороннюю асимметрию -> log1p таргета.
+
+- NA в категориальных признаках (PoolQC, Alley, Garage*) означает «объекта нет» → заполняем "None" / 0.
+
+- Удалены известные выбросы (GrLivArea > 4000 с ценой < $300k).
+
+### Preprocessing
+
+- Порядковые признаки (ExterQual, KitchenQual) кодируются ordinal (Ex=5 ... None=0).
+
+- Скошенные числовые признаки -> log1p.
+
+- Feature engineering: TotalSF, TotalBath, AgeAtSale, QualArea и бинарные флаги.
+
+- Imputer/scaler/OneHot находятся внутри Pipeline для защиты от утечки данных.
+
+### Модели и ансамбли
+
+- Бейзлайн: LinearRegression.
+
+- Регуляризация: Ridge, Lasso, ElasticNet.
+
+- Бустинги: LightGBM, XGBoost (CatBoost пропущен из-за проблем со сборкой под Python 3.15).
+
+- MLP: реализован на PyTorch как sklearn-совместимый класс.
+
+- Ансамбли: Mean, Weighted, Stacking (через Ridge на OOF-предсказаниях).
